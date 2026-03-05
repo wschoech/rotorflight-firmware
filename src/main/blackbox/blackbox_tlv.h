@@ -37,7 +37,7 @@
 
 // TLV Tag Definitions for Blackbox Headers
 typedef enum {
-        BB_TLV_TAG_PRODUCT_NAME         = 0x01,
+        BB_TLV_TAG_PRODUCT_NAME = 0x01,
 } blackboxTlvTag_e;
 
 // TLV value type encodings
