@@ -15,7 +15,9 @@
  * along with this software. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "blackbox.h"
 #include "blackbox_encoding.h"
+#include "blackbox_internal.h"
 #include "blackbox_io.h"
 #include "blackbox_tlv.h"
 

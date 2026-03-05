@@ -30,7 +30,6 @@
 
 #include "blackbox_fielddefs.h"
 
-
 void blackboxLogEvent(FlightLogEvent event, flightLogEventData_t *data);
 
 void blackboxLogCustomData(const uint8_t *ptr, size_t length);
