@@ -31,6 +31,7 @@
 #include "blackbox_fielddefs.h"
 #include "blackbox_io.h"
 #include "blackbox.h"
+#include "blackbox_tlv.h"
 
 #include "build/build_config.h"
 #include "build/debug.h"
@@ -100,10 +101,6 @@
 #define SIGNED FLIGHT_LOG_FIELD_SIGNED
 
 #define ENCODING_NULL FLIGHT_LOG_FIELD_ENCODING_NULL
-
-static const char blackboxHeader[] =
-    "H Product:Blackbox flight data recorder by Nicholas Sherlock\n"
-    "H Data version:2\n";
 
 static const char* const blackboxFieldHeaderNames[] = {
     "name",
@@ -2093,11 +2090,19 @@ void blackboxUpdate(timeUs_t currentTimeUs)
          */
         if (millis() > xmitState.u.startTime + 100) {
             if (blackboxDeviceReserveBufferSpace(BLACKBOX_TARGET_HEADER_BUDGET_PER_ITERATION) == BLACKBOX_RESERVE_SUCCESS) {
-                for (int i = 0; i < BLACKBOX_TARGET_HEADER_BUDGET_PER_ITERATION && blackboxHeader[xmitState.headerIndex] != '\0'; i++, xmitState.headerIndex++) {
-                    blackboxWrite(blackboxHeader[xmitState.headerIndex]);
+                const uint32_t magicSize = BLACKBOX_TLV_MAGIC_SIZE;
+                const uint32_t totalHeaderSize = BLACKBOX_TLV_PREFIX_SIZE;
+
+                for (int i = 0; i < BLACKBOX_TARGET_HEADER_BUDGET_PER_ITERATION && xmitState.headerIndex < totalHeaderSize; i++, xmitState.headerIndex++) {
+                    if (xmitState.headerIndex < magicSize) {
+                        blackboxWrite(BLACKBOX_TLV_MAGIC[xmitState.headerIndex]);
+                    } else {
+                        const uint32_t versionByteIndex = xmitState.headerIndex - magicSize;
+                        blackboxWrite((BLACKBOX_TLV_VERSION >> (versionByteIndex * 8)) & 0xFF);
+                    }
                     blackboxHeaderBudget--;
                 }
-                if (blackboxHeader[xmitState.headerIndex] == '\0') {
+                if (xmitState.headerIndex >= totalHeaderSize) {
                     blackboxSetState(BLACKBOX_STATE_SEND_MAIN_FIELD_HEADER);
                 }
             }
