@@ -124,3 +124,74 @@ void blackboxTlvWriteString(blackboxTlvTag_e tag, const char* str)
     writeTlvHeader(tag, BB_TLV_TYPE_STRING, length);
     blackboxWriteString(str);   // TODO optimize by writing directly to blackbox instead of first calculating length and then strlen again in blackboxWriteString?
 }
+
+bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldDefinitionSet_t *fieldSet)
+{
+    const char *fieldDefinitions = fieldSet->definitions;
+    const bool hasConditions = fieldSet->conditionOffset >= 0;
+
+    // Each field stores name + NUL, index, signed flag, predictor, encoding,
+    // plus the P-frame predictor and encoding for delta field sets.
+    // On first call, calculate total payload size
+    if (xmitState.u.fieldIndex == -1) {
+        uint32_t payloadSize = 0;
+
+        for (unsigned i = 0; i < fieldSet->fieldCount; i++) {
+            const blackboxFieldDefinition_t *def = (const blackboxFieldDefinition_t *)(fieldDefinitions + fieldSet->definitionStride * i);
+
+            if (!hasConditions || testBlackboxCondition(*(const uint8_t *)((const char *)def + fieldSet->conditionOffset))) {
+                const size_t nameLength = strlen(def->name);
+
+                payloadSize += nameLength + 5 + (fieldSet->isDelta ? 2 : 0);
+            }
+        }
+
+        // Write TLV header
+        if (!reserveTlvSpace(TLV_HEADER_SIZE)) {
+            return true; // Try again later
+        }
+
+        writeTlvHeader(tag, BB_TLV_TYPE_RAW, payloadSize);
+        xmitState.u.fieldIndex = 0;
+    }
+
+    // Write field definitions in chunks
+    const int FIELDS_PER_ITERATION = 5;
+    int fieldsWritten = 0;
+
+    for (; xmitState.u.fieldIndex < fieldSet->fieldCount && fieldsWritten < FIELDS_PER_ITERATION; xmitState.u.fieldIndex++) {
+        const blackboxFieldDefinition_t *fieldDef = (const blackboxFieldDefinition_t *)(fieldDefinitions + fieldSet->definitionStride * xmitState.u.fieldIndex);
+
+        if (!hasConditions || testBlackboxCondition(*(const uint8_t *)((const char *)fieldDef + fieldSet->conditionOffset))) {
+            const size_t nameLength = strlen(fieldDef->name);
+            const uint32_t fieldSize = nameLength + 5 + (fieldSet->isDelta ? 2 : 0);
+
+            if (!reserveTlvSpace(fieldSize)) {
+                return true; // Try again later
+            }
+
+            // Write name (null-terminated)
+            const char* name = fieldDef->name;
+            while (*name) {
+                blackboxWrite(*name++);
+            }
+            blackboxWrite(0); // null terminator
+
+            // Write field metadata
+            blackboxWrite((uint8_t)fieldDef->fieldNameIndex);
+            blackboxWrite(fieldDef->arr[0]);
+            blackboxWrite(fieldDef->arr[1]);
+            blackboxWrite(fieldDef->arr[2]);
+
+            if (fieldSet->isDelta) {
+                blackboxWrite(fieldDef->arr[3]);
+                blackboxWrite(fieldDef->arr[4]);
+            }
+
+            fieldsWritten++;
+        }
+    }
+
+    // Check if we've finished all fields
+    return xmitState.u.fieldIndex < fieldSet->fieldCount;
+}
