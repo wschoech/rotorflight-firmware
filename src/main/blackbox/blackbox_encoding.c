@@ -22,7 +22,6 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <stdarg.h>
-#include <string.h>
 
 #include "platform.h"
 
@@ -59,46 +58,6 @@ int blackboxPrintf(const char *fmt, ...)
     va_end(va);
 
     return written;
-}
-
-/*
- * printf a Blackbox header line with a leading "H " and trailing "\n" added automatically. blackboxHeaderBudget is
- * decreased to account for the number of bytes written.
- */
-void blackboxPrintHeaderLine(const char *name, const char *value)
-{
-    blackboxWrite('H');
-    blackboxWrite(' ');
-    blackboxWriteString(name);
-    blackboxWrite(':');
-    blackboxWriteString(value);
-    blackboxWrite('\n');
-
-    blackboxHeaderBudget -= strlen(name) + strlen(value) + 4;
-}
-
-/*
- * printf a Blackbox header line with a leading "H " and trailing "\n" added automatically. blackboxHeaderBudget is
- * decreased to account for the number of bytes written.
- */
-void blackboxPrintfHeaderLine(const char *name, const char *fmt, ...)
-{
-    va_list va;
-
-    blackboxWrite('H');
-    blackboxWrite(' ');
-    blackboxWriteString(name);
-    blackboxWrite(':');
-
-    va_start(va, fmt);
-
-    const int written = blackboxPrintfv(fmt, va);
-
-    va_end(va);
-
-    blackboxWrite('\n');
-
-    blackboxHeaderBudget -= strlen(name) + written + 4;
 }
 
 /**

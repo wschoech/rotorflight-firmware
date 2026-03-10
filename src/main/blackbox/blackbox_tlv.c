@@ -195,3 +195,8 @@ bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldD
     // Check if we've finished all fields
     return xmitState.u.fieldIndex < fieldSet->fieldCount;
 }
+
+bool blackboxWriteSysinfo(void)
+{
+    return true;
+}
