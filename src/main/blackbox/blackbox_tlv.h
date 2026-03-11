@@ -27,9 +27,6 @@
 #define BLACKBOX_TLV_VERSION_SIZE 2U
 #define BLACKBOX_TLV_PREFIX_SIZE (BLACKBOX_TLV_MAGIC_SIZE + BLACKBOX_TLV_VERSION_SIZE)
 #define BLACKBOX_TLV_RECORD_HEADER_SIZE 6U
-
-// TODO some more documentation how it works etc
-
 // TLV Header Format:
 // - Tag: uint16_t (record identifier)
 // - Type: uint16_t (payload encoding)
@@ -52,6 +49,8 @@ typedef enum {
 
     BB_TLV_TAG_I_INTERVAL           = 0x10,
     BB_TLV_TAG_P_INTERVAL           = 0x11,
+
+    BB_TLV_TAG_END_OF_HEADERS = 0xFFFF,
 } blackboxTlvTag_e;
 
 // TLV value type encodings
@@ -64,15 +63,28 @@ typedef enum {
     BB_TLV_TYPE_INT32           = 5,
     BB_TLV_TYPE_STRING          = 6,
     BB_TLV_TYPE_RAW             = 7,
+    BB_TLV_TYPE_MARKER          = 8,
 } blackboxTlvType_e;
 
-void blackboxTlvWriteU8(blackboxTlvTag_e tag, uint8_t value);
-void blackboxTlvWriteU16(blackboxTlvTag_e tag, uint16_t value);
-void blackboxTlvWriteU32(blackboxTlvTag_e tag, uint32_t value);
-void blackboxTlvWriteI8(blackboxTlvTag_e tag, int8_t value);
-void blackboxTlvWriteI16(blackboxTlvTag_e tag, int16_t value);
-void blackboxTlvWriteI32(blackboxTlvTag_e tag, int32_t value);
-void blackboxTlvWriteString(blackboxTlvTag_e tag, const char *str);
+// Scalar and string writers return true after writing the entire record.
+// False means no bytes were written: retain the entry and retry after replenishing the header budget.
+bool blackboxTlvWriteU8(blackboxTlvTag_e tag, uint8_t value);
+bool blackboxTlvWriteU16(blackboxTlvTag_e tag, uint16_t value);
+bool blackboxTlvWriteU32(blackboxTlvTag_e tag, uint32_t value);
+bool blackboxTlvWriteI8(blackboxTlvTag_e tag, int8_t value);
+bool blackboxTlvWriteI16(blackboxTlvTag_e tag, int16_t value);
+bool blackboxTlvWriteI32(blackboxTlvTag_e tag, int32_t value);
+bool blackboxTlvWriteString(blackboxTlvTag_e tag, const char *str);
+
+// Same all-or-nothing success contract as the scalar writers.
+bool blackboxTlvWriteEndMarker(void);
+
+// Initialize xmitState.u.fieldIndex to -1 before starting each field set.
+// Returns true while work remains (including buffer waits), false when the set is complete.
+// Preserve fieldIndex between calls; the record is emitted incrementally.
 bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldDefinitionSet_t *fieldSet);
 
+// Initialize xmitState.headerIndex to 0 before starting sysinfo.
+// Returns true when all entries are complete, false while writing or waiting for buffer space.
+// The caller writes the end-of-headers marker after this returns true.
 bool blackboxWriteSysinfo(void);
