@@ -49,68 +49,71 @@ static void writeTlvHeader(blackboxTlvTag_e tag, blackboxTlvType_e type, uint16_
     blackboxWriteU16(size);
 }
 
-static void writeTlvU8(blackboxTlvTag_e tag, blackboxTlvType_e type, uint8_t value)
+static bool writeTlvU8(blackboxTlvTag_e tag, blackboxTlvType_e type, uint8_t value)
 {
     const uint16_t writeSize = sizeof(value);
     if (!reserveTlvSpace(BLACKBOX_TLV_RECORD_HEADER_SIZE + writeSize))
-        return;
+        return false;
 
     writeTlvHeader(tag, type, writeSize);
     blackboxWrite(value);
+    return true;
 }
 
-static void writeTlvU16(blackboxTlvTag_e tag, blackboxTlvType_e type, uint16_t value)
+static bool writeTlvU16(blackboxTlvTag_e tag, blackboxTlvType_e type, uint16_t value)
 {
     const uint16_t writeSize = sizeof(value);
     if (!reserveTlvSpace(BLACKBOX_TLV_RECORD_HEADER_SIZE + writeSize))
-        return;
+        return false;
 
     writeTlvHeader(tag, type, writeSize);
     blackboxWriteU16(value);
+    return true;
 }
 
-static void writeTlvU32(blackboxTlvTag_e tag, blackboxTlvType_e type, uint32_t value)
+static bool writeTlvU32(blackboxTlvTag_e tag, blackboxTlvType_e type, uint32_t value)
 {
     const uint16_t writeSize = sizeof(value);
     if (!reserveTlvSpace(BLACKBOX_TLV_RECORD_HEADER_SIZE + writeSize))
-        return;
+        return false;
 
     writeTlvHeader(tag, type, writeSize);
     blackboxWriteU32(value);
+    return true;
 }
 
-void blackboxTlvWriteU8(blackboxTlvTag_e tag, uint8_t value)
+bool blackboxTlvWriteU8(blackboxTlvTag_e tag, uint8_t value)
 {
-    writeTlvU8(tag, BB_TLV_TYPE_UINT8, value);
+    return writeTlvU8(tag, BB_TLV_TYPE_UINT8, value);
 }
 
-void blackboxTlvWriteU16(blackboxTlvTag_e tag, uint16_t value)
+bool blackboxTlvWriteU16(blackboxTlvTag_e tag, uint16_t value)
 {
-    writeTlvU16(tag, BB_TLV_TYPE_UINT16, value);
+    return writeTlvU16(tag, BB_TLV_TYPE_UINT16, value);
 }
 
-void blackboxTlvWriteU32(blackboxTlvTag_e tag, uint32_t value)
+bool blackboxTlvWriteU32(blackboxTlvTag_e tag, uint32_t value)
 {
-    writeTlvU32(tag, BB_TLV_TYPE_UINT32, value);
+    return writeTlvU32(tag, BB_TLV_TYPE_UINT32, value);
 }
 
-void blackboxTlvWriteI8(blackboxTlvTag_e tag, int8_t value)
+bool blackboxTlvWriteI8(blackboxTlvTag_e tag, int8_t value)
 {
-    writeTlvU8(tag, BB_TLV_TYPE_INT8, (uint8_t)value);
+    return writeTlvU8(tag, BB_TLV_TYPE_INT8, (uint8_t)value);
 }
 
-void blackboxTlvWriteI16(blackboxTlvTag_e tag, int16_t value)
+bool blackboxTlvWriteI16(blackboxTlvTag_e tag, int16_t value)
 {
-    writeTlvU16(tag, BB_TLV_TYPE_INT16, (uint16_t)value);
+    return writeTlvU16(tag, BB_TLV_TYPE_INT16, (uint16_t)value);
 }
 
-void blackboxTlvWriteI32(blackboxTlvTag_e tag, int32_t value)
+bool blackboxTlvWriteI32(blackboxTlvTag_e tag, int32_t value)
 {
-    writeTlvU32(tag, BB_TLV_TYPE_INT32, (uint32_t)value);
+    return writeTlvU32(tag, BB_TLV_TYPE_INT32, (uint32_t)value);
 }
 
 // string is written without terminating 0-byte
-void blackboxTlvWriteString(blackboxTlvTag_e tag, const char* str)
+bool blackboxTlvWriteString(blackboxTlvTag_e tag, const char* str)
 {
     if (!str)   // TODO, return if str == NULL?
         str = "";
@@ -119,10 +122,20 @@ void blackboxTlvWriteString(blackboxTlvTag_e tag, const char* str)
     const uint16_t totalBytes = BLACKBOX_TLV_RECORD_HEADER_SIZE + length; // TODO check if this fits in uint16_t?
 
     if (!reserveTlvSpace(totalBytes))
-        return;
+        return false;
 
     writeTlvHeader(tag, BB_TLV_TYPE_STRING, length);
     blackboxWriteString(str);   // TODO optimize by writing directly to blackbox instead of first calculating length and then strlen again in blackboxWriteString?
+    return true;
+}
+
+bool blackboxTlvWriteEndMarker(void)
+{
+    if (!reserveTlvSpace(BLACKBOX_TLV_RECORD_HEADER_SIZE))
+        return false;
+
+    writeTlvHeader(BB_TLV_TAG_END_OF_HEADERS, BB_TLV_TYPE_MARKER, 0);
+    return true;
 }
 
 bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldDefinitionSet_t *fieldSet)
@@ -147,7 +160,7 @@ bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldD
         }
 
         // Write TLV header
-        if (!reserveTlvSpace(TLV_HEADER_SIZE)) {
+        if (!reserveTlvSpace(BLACKBOX_TLV_RECORD_HEADER_SIZE)) {
             return true; // Try again later
         }
 
@@ -196,26 +209,37 @@ bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldD
     return xmitState.u.fieldIndex < fieldSet->fieldCount;
 }
 
+#define SYSINFO_RPM_CASES(first, baseTag, axis, member, writeFn) \
+    case (first): case (first) + 1: case (first) + 2: case (first) + 3: \
+    case (first) + 4: case (first) + 5: case (first) + 6: case (first) + 7: \
+    case (first) + 8: case (first) + 9: case (first) + 10: case (first) + 11: \
+    case (first) + 12: case (first) + 13: case (first) + 14: case (first) + 15: { \
+        const int index = xmitState.headerIndex - (first); \
+        written = writeFn((blackboxTlvTag_e)((baseTag) + index), rpmFilterConfig()->custom.member[(axis)][index]); \
+        break; \
+    }
+
 bool blackboxWriteSysinfo(void)
 {
+    bool written = true;
     char buf[128];
 
     switch (xmitState.headerIndex) {
         case 0:
-            blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_TYPE, "Rotorflight");
+            written = blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_TYPE, "Rotorflight");
             break;
         case 1:
             tfp_sprintf(buf, "%s %s (%s) %s", FC_FIRMWARE_NAME, FC_VERSION_STRING, shortGitRevision, targetName);
-            blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_REVISION, buf);
+            written = blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_REVISION, buf);
             break;
         case 2:
             tfp_sprintf(buf, "%s %s", buildDate, buildTime);
-            blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_DATE, buf);
+            written = blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_DATE, buf);
             break;
 #ifdef USE_BOARD_INFO
         case 3: {
             tfp_sprintf(buf, "%s %s", getManufacturerId(), getBoardName());
-            blackboxTlvWriteString(BB_TLV_TAG_BOARD_INFO, buf);
+            written = blackboxTlvWriteString(BB_TLV_TAG_BOARD_INFO, buf);
             break;
         }
 #else
@@ -233,28 +257,30 @@ bool blackboxWriteSysinfo(void)
 #else
             datetime = "0000-01-01T00:00:00.000";
 #endif
-            blackboxTlvWriteString(BB_TLV_TAG_LOG_START_DATETIME, datetime);
+            written = blackboxTlvWriteString(BB_TLV_TAG_LOG_START_DATETIME, datetime);
             break;
         }
         case 5:
-            blackboxTlvWriteString(BB_TLV_TAG_CRAFT_NAME, pilotConfig()->name);
+            written = blackboxTlvWriteString(BB_TLV_TAG_CRAFT_NAME, pilotConfig()->name);
             break;
         case 6:
-            blackboxTlvWriteU32(BB_TLV_TAG_I_INTERVAL, blackboxIInterval);
+            written = blackboxTlvWriteU32(BB_TLV_TAG_I_INTERVAL, blackboxIInterval);
             break;
         case 7:
-            blackboxTlvWriteU32(BB_TLV_TAG_P_INTERVAL, blackboxPInterval);
+            written = blackboxTlvWriteU32(BB_TLV_TAG_P_INTERVAL, blackboxPInterval);
             break;
         case 8:
-            blackboxTlvWriteU32(BB_TLV_TAG_P_RATIO, blackboxIInterval / blackboxPInterval);
+            written = blackboxTlvWriteU32(BB_TLV_TAG_P_RATIO, blackboxIInterval / blackboxPInterval);
             break;
         default:
-        // All done
             return true;
     }
 
-    ++xmitState.headerIndex;
+    if (written) {
+        ++xmitState.headerIndex;
+    }
 
-    // Not done yet, return false
     return false;
 }
+
+#undef SYSINFO_RPM_CASES
