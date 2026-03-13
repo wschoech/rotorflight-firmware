@@ -49,6 +49,9 @@ typedef enum {
     BB_TLV_TAG_FIELD_DEF_GPS_H = 0x21,
     BB_TLV_TAG_FIELD_DEF_GPS_G = 0x22,
     BB_TLV_TAG_FIELD_DEF_SLOW = 0x23,
+
+    BB_TLV_TAG_I_INTERVAL           = 0x10,
+    BB_TLV_TAG_P_INTERVAL           = 0x11,
 } blackboxTlvTag_e;
 
 // TLV value type encodings
