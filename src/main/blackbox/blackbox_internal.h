@@ -44,6 +44,7 @@ extern uint32_t blackboxSInterval;
 extern uint32_t blackboxGInterval;
 
 uint32_t blackboxGetRateDenom(void);
+uint16_t blackboxGetVbatReference(void);
 
 bool isFieldEnabled(FlightLogFieldSelect_e field);
 void blackboxBuildConditionCache(void);

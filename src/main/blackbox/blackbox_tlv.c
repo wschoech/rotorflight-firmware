@@ -21,12 +21,40 @@
 #include "blackbox_io.h"
 #include "blackbox_tlv.h"
 
+#include "platform.h"
+
+#include "build/debug.h"
+#include "build/version.h"
+
+#include "common/axis.h"
+#include "common/encoding.h"
 #include "common/printf.h"
 
-#include "build/version.h"
-#include "fc/board_info.h"
+#include "config/config.h"
+#include "config/feature.h"
 
+#include "fc/board_info.h"
+#include "fc/rc_rates.h"
+#include "fc/runtime_config.h"
+
+#include "flight/mixer.h"
+#include "flight/rpm_filter.h"
+
+#include "pg/accel.h"
+#include "pg/arming.h"
+#include "pg/battery.h"
+#include "pg/blackbox.h"
+#include "pg/current.h"
+#include "pg/motor.h"
 #include "pg/pilot.h"
+#include "pg/rx.h"
+#include "pg/voltage.h"
+
+#include "sensors/acceleration.h"
+#include "sensors/barometer.h"
+#include "sensors/battery.h"
+#include "sensors/compass.h"
+#include "sensors/gyro.h"
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -257,20 +285,81 @@ bool blackboxWriteSysinfo(void)
 #else
             datetime = "0000-01-01T00:00:00.000";
 #endif
-            written = blackboxTlvWriteString(BB_TLV_TAG_LOG_START_DATETIME, datetime);
-            break;
+        written = blackboxTlvWriteString(BB_TLV_TAG_LOG_START_DATETIME, datetime);
+        break;
+    }
+    case 5:
+        written = blackboxTlvWriteString(BB_TLV_TAG_CRAFT_NAME, pilotConfig()->name);
+        break;
+    case 6:
+        written = blackboxTlvWriteU32(BB_TLV_TAG_I_INTERVAL, blackboxIInterval);
+        break;
+    case 7:
+        written = blackboxTlvWriteU32(BB_TLV_TAG_P_INTERVAL, blackboxPInterval);
+        break;
+    case 8:
+        written = blackboxTlvWriteU32(BB_TLV_TAG_FEATURES, featureConfig()->enabledFeatures);
+        break;
+    case 9:
+        written = blackboxTlvWriteU32(BB_TLV_TAG_GYRO_SCALE, castFloatBytesToInt(1.0f));
+        break;
+#if defined(USE_ACC)
+    case 10:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_ACC_1G, acc.dev.acc_1G);
+        break;
+#else
+    case 10:
+        break;
+#endif
+    case 11:
+        if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_VOLTAGE)) {
+            written = blackboxTlvWriteU16(BB_TLV_TAG_VBAT_SCALE, voltageSensorADCConfig(VOLTAGE_SENSOR_ADC_BAT)->scale);
         }
-        case 5:
-            written = blackboxTlvWriteString(BB_TLV_TAG_CRAFT_NAME, pilotConfig()->name);
-            break;
-        case 6:
-            written = blackboxTlvWriteU32(BB_TLV_TAG_I_INTERVAL, blackboxIInterval);
-            break;
-        case 7:
-            written = blackboxTlvWriteU32(BB_TLV_TAG_P_INTERVAL, blackboxPInterval);
-            break;
-        default:
-            return true;
+        break;
+    case 12:
+        if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_VOLTAGE)) {
+            written = blackboxTlvWriteU16(BB_TLV_TAG_VBAT_CELL_VOLTAGE_MIN, getBatteryMinCellVoltage());
+        }
+        break;
+    case 13:
+        if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_VOLTAGE)) {
+            written = blackboxTlvWriteU16(BB_TLV_TAG_VBAT_CELL_VOLTAGE_WARNING, getBatteryWarningCellVoltage());
+        }
+        break;
+    case 14:
+        if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_VOLTAGE)) {
+            written = blackboxTlvWriteU16(BB_TLV_TAG_VBAT_CELL_VOLTAGE_MAX, getBatteryMaxCellVoltage());
+        }
+        break;
+    case 15:
+        if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_VOLTAGE)) {
+            written = blackboxTlvWriteU16(BB_TLV_TAG_VBAT_REF, blackboxGetVbatReference());
+        }
+        break;
+    case 16:
+        if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_CURRENT)) {
+            written = blackboxTlvWriteI16(BB_TLV_TAG_CURRENT_SENSOR_OFFSET, currentSensorADCConfig(CURRENT_SENSOR_ADC_BAT)->offset);
+        }
+        break;
+    case 17:
+        if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_CURRENT)) {
+            written = blackboxTlvWriteI16(BB_TLV_TAG_CURRENT_SENSOR_SCALE, currentSensorADCConfig(CURRENT_SENSOR_ADC_BAT)->scale);
+        }
+        break;
+    case 18:
+        written = blackboxTlvWriteU32(BB_TLV_TAG_LOOPTIME, gyro.sampleLooptime);
+        break;
+    case 19:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_GYRO_SYNC_DENOM, 1);
+        break;
+    case 20:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_PID_PROCESS_DENOM, activePidLoopDenom);
+        break;
+    case 21:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_FILTER_PROCESS_DENOM, activeFilterLoopDenom);
+        break;
+    default:
+        return true;
     }
 
     if (written) {
