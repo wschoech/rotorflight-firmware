@@ -34,6 +34,8 @@
 // - Data: variable length (Size bytes)
 
 // TLV Tag Definitions for Blackbox Headers
+#define BB_TLV_RATE_PROFILE_TAG_STRIDE 0x0100
+
 typedef enum {
     BB_TLV_TAG_FIRMWARE_TYPE = 0x01,
     BB_TLV_TAG_FIRMWARE_REVISION = 0x02,
@@ -66,6 +68,13 @@ typedef enum {
     BB_TLV_TAG_GYRO_SYNC_DENOM = 0x0221,
     BB_TLV_TAG_PID_PROCESS_DENOM = 0x0222,
     BB_TLV_TAG_FILTER_PROCESS_DENOM = 0x0223,
+
+    BB_TLV_TAG_RATES_TYPE = 0x0700,
+    BB_TLV_TAG_RC_RATE_ROLL = 0x0710,
+    BB_TLV_TAG_RC_EXPO_ROLL = 0x0720,
+    BB_TLV_TAG_RATE_ROLL = 0x0730,
+    BB_TLV_TAG_RESPONSE_TIME_ROLL = 0x0740,
+    BB_TLV_TAG_ACCEL_LIMIT_ROLL = 0x0750,
 
     BB_TLV_TAG_END_OF_HEADERS = 0xFFFF,
 } blackboxTlvTag_e;

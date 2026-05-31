@@ -61,6 +61,11 @@
 #include <string.h>
 
 
+#define SYSINFO_RATE_PROFILE_START 23
+#define SYSINFO_RATE_PROFILE_ENTRY_COUNT 16
+#define SYSINFO_RATE_PROFILE_TOTAL_COUNT (SYSINFO_RATE_PROFILE_ENTRY_COUNT * CONTROL_RATE_PROFILE_COUNT)
+#define SYSINFO_RATE_PROFILE_END (SYSINFO_RATE_PROFILE_START + SYSINFO_RATE_PROFILE_TOTAL_COUNT)
+
 static bool reserveTlvSpace(uint16_t bytes)
 {
     if (blackboxDeviceReserveBufferSpace(bytes) != BLACKBOX_RESERVE_SUCCESS)
@@ -247,23 +252,81 @@ bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldD
         break; \
     }
 
+static blackboxTlvTag_e rateProfileTag(blackboxTlvTag_e baseTag, unsigned profileIndex, unsigned offset)
+{
+    return (blackboxTlvTag_e)(baseTag + profileIndex * BB_TLV_RATE_PROFILE_TAG_STRIDE + offset);
+}
+
+static bool blackboxWriteRateProfileSysinfoEntry(unsigned profileIndex, unsigned entryIndex)
+{
+    const controlRateConfig_t *rateProfile = controlRateProfiles(profileIndex);
+
+    if (entryIndex == 0) {
+        return blackboxTlvWriteU8(rateProfileTag(BB_TLV_TAG_RATES_TYPE, profileIndex, 0), rateProfile->rates_type);
+    }
+
+    if (entryIndex >= 1 && entryIndex <= 3) {
+        const unsigned axis = entryIndex - 1;
+        return blackboxTlvWriteU8(rateProfileTag(BB_TLV_TAG_RC_RATE_ROLL, profileIndex, axis), rateProfile->rcRates[axis]);
+    }
+
+    if (entryIndex >= 4 && entryIndex <= 6) {
+        const unsigned axis = entryIndex - 4;
+        return blackboxTlvWriteU8(rateProfileTag(BB_TLV_TAG_RC_EXPO_ROLL, profileIndex, axis), rateProfile->rcExpo[axis]);
+    }
+
+    if (entryIndex >= 7 && entryIndex <= 9) {
+        const unsigned axis = entryIndex - 7;
+        return blackboxTlvWriteU8(rateProfileTag(BB_TLV_TAG_RATE_ROLL, profileIndex, axis), rateProfile->sRates[axis]);
+    }
+
+    if (entryIndex >= 10 && entryIndex <= 12) {
+        const unsigned axis = entryIndex - 10;
+        return blackboxTlvWriteU8(rateProfileTag(BB_TLV_TAG_RESPONSE_TIME_ROLL, profileIndex, axis), rateProfile->response_time[axis]);
+    }
+
+    if (entryIndex >= 13 && entryIndex <= 15) {
+        const unsigned axis = entryIndex - 13;
+        return blackboxTlvWriteU16(rateProfileTag(BB_TLV_TAG_ACCEL_LIMIT_ROLL, profileIndex, axis), rateProfile->accel_limit[axis]);
+    }
+
+    return true;
+}
+
 bool blackboxWriteSysinfo(void)
 {
     bool written = true;
     char buf[128];
 
-    switch (xmitState.headerIndex) {
-        case 0:
-            written = blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_TYPE, "Rotorflight");
-            break;
-        case 1:
-            tfp_sprintf(buf, "%s %s (%s) %s", FC_FIRMWARE_NAME, FC_VERSION_STRING, shortGitRevision, targetName);
-            written = blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_REVISION, buf);
-            break;
-        case 2:
-            tfp_sprintf(buf, "%s %s", buildDate, buildTime);
-            written = blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_DATE, buf);
-            break;
+    if (xmitState.headerIndex >= SYSINFO_RATE_PROFILE_START && xmitState.headerIndex < SYSINFO_RATE_PROFILE_END) {
+        const unsigned rateProfileEntry = xmitState.headerIndex - SYSINFO_RATE_PROFILE_START;
+        written = blackboxWriteRateProfileSysinfoEntry(
+            rateProfileEntry / SYSINFO_RATE_PROFILE_ENTRY_COUNT,
+            rateProfileEntry % SYSINFO_RATE_PROFILE_ENTRY_COUNT);
+
+        if (written) {
+            ++xmitState.headerIndex;
+        }
+
+        return false;
+    }
+
+    const int headerIndex = (xmitState.headerIndex < SYSINFO_RATE_PROFILE_END)
+        ? xmitState.headerIndex
+        : xmitState.headerIndex - (SYSINFO_RATE_PROFILE_TOTAL_COUNT - SYSINFO_RATE_PROFILE_ENTRY_COUNT);
+
+    switch (headerIndex) {
+    case 0:
+        written = blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_TYPE, "Rotorflight");
+        break;
+    case 1:
+        tfp_sprintf(buf, "%s %s (%s) %s", FC_FIRMWARE_NAME, FC_VERSION_STRING, shortGitRevision, targetName);
+        written = blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_REVISION, buf);
+        break;
+    case 2:
+        tfp_sprintf(buf, "%s %s", buildDate, buildTime);
+        written = blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_DATE, buf);
+        break;
 #ifdef USE_BOARD_INFO
         case 3: {
             tfp_sprintf(buf, "%s %s", getManufacturerId(), getBoardName());
