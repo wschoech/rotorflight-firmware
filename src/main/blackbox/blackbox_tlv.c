@@ -733,6 +733,36 @@ bool blackboxWriteSysinfo(void)
     case 270:
         written = blackboxTlvWriteU8(BB_TLV_TAG_SERIAL_RX_PROVIDER, rxConfig()->serialrx_provider);
         break;
+    case 271:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_USE_UNSYNCED_PWM, motorConfig()->dev.useUnsyncedPwm);
+        break;
+    case 272:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_MOTOR_PWM_PROTOCOL, motorConfig()->dev.motorPwmProtocol);
+        break;
+    case 273:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_MOTOR_PWM_RATE, motorConfig()->dev.motorPwmRate);
+        break;
+    case 274:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_MINTHROTTLE, motorConfig()->minthrottle);
+        break;
+    case 275:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_MAXTHROTTLE, motorConfig()->maxthrottle);
+        break;
+    case 276:
+        written = blackboxTlvWriteI16(BB_TLV_TAG_COLLECTIVE_RANGE_MIN, mixerInputs(MIXER_IN_STABILIZED_COLLECTIVE)->min);
+        break;
+    case 277:
+        written = blackboxTlvWriteI16(BB_TLV_TAG_COLLECTIVE_RANGE_MAX, mixerInputs(MIXER_IN_STABILIZED_COLLECTIVE)->max);
+        break;
+    case 278:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_DEBUG_MODE, debugMode);
+        break;
+    case 279:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_DEBUG_AXIS, debugAxis);
+        break;
+    case 280:
+        written = blackboxTlvWriteU32(BB_TLV_TAG_FIELDS_MASK, blackboxConfig()->fields);
+        break;
     default:
         return true;
     }
