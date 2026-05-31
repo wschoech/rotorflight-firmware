@@ -1486,6 +1486,11 @@ uint32_t blackboxGetRateDenom(void)
     return blackboxPInterval;
 }
 
+uint16_t blackboxGetVbatReference(void)
+{
+    return vbatReference;
+}
+
 void blackboxFlush(timeUs_t currentTimeUs)
 {
     UNUSED(currentTimeUs);
