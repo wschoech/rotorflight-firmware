@@ -598,6 +598,133 @@ bool blackboxWriteSysinfo(void)
     case 99:
         written = blackboxTlvWriteU8(BB_TLV_TAG_YAW_DEADBAND, rcControlsConfig()->rc_yaw_deadband);
         break;
+    case 100:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_GYRO_TO_USE, gyroConfig()->gyro_to_use);
+        break;
+    case 101:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_GYRO_HARDWARE_LPF, gyroConfig()->gyro_hardware_lpf);
+        break;
+    case 102:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_GYRO_DECIMATION_HZ, gyroConfig()->gyro_decimation_hz);
+        break;
+    case 103:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_GYRO_LPF1_TYPE, gyroConfig()->gyro_lpf1_type);
+        break;
+    case 104:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_GYRO_LPF1_STATIC_HZ, gyroConfig()->gyro_lpf1_static_hz);
+        break;
+#ifdef USE_DYN_LPF
+    case 105:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_GYRO_LPF1_DYN_MIN_HZ, gyroConfig()->gyro_lpf1_dyn_min_hz);
+        break;
+    case 106:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_GYRO_LPF1_DYN_MAX_HZ, gyroConfig()->gyro_lpf1_dyn_max_hz);
+        break;
+#else
+    case 105:
+    case 106:
+        break;
+#endif
+    case 107:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_GYRO_LPF2_TYPE, gyroConfig()->gyro_lpf2_type);
+        break;
+    case 108:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_GYRO_LPF2_STATIC_HZ, gyroConfig()->gyro_lpf2_static_hz);
+        break;
+    case 109:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_GYRO_NOTCH1_HZ, gyroConfig()->gyro_soft_notch_hz_1);
+        break;
+    case 110:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_GYRO_NOTCH2_HZ, gyroConfig()->gyro_soft_notch_hz_2);
+        break;
+    case 111:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_GYRO_NOTCH1_CUTOFF, gyroConfig()->gyro_soft_notch_cutoff_1);
+        break;
+    case 112:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_GYRO_NOTCH2_CUTOFF, gyroConfig()->gyro_soft_notch_cutoff_2);
+        break;
+#ifdef USE_DYN_NOTCH_FILTER
+    case 113:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_DYN_NOTCH_COUNT, dynNotchConfig()->dyn_notch_count);
+        break;
+    case 114:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_DYN_NOTCH_Q, dynNotchConfig()->dyn_notch_q);
+        break;
+    case 115:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_DYN_NOTCH_MIN_HZ, dynNotchConfig()->dyn_notch_min_hz);
+        break;
+    case 116:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_DYN_NOTCH_MAX_HZ, dynNotchConfig()->dyn_notch_max_hz);
+        break;
+#else
+    case 113:
+    case 114:
+    case 115:
+    case 116:
+        break;
+#endif
+#ifdef USE_DSHOT_TELEMETRY
+    case 117:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_DSHOT_BIDIR, motorConfig()->dev.useDshotTelemetry);
+        break;
+#else
+    case 117:
+        break;
+#endif
+#ifdef USE_RPM_FILTER
+    case 118:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_GYRO_RPM_NOTCH_PRESET, rpmFilterConfig()->preset);
+        break;
+    case 119:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_GYRO_RPM_NOTCH_MIN_HZ, rpmFilterConfig()->min_hz);
+        break;
+        SYSINFO_RPM_CASES(120, BB_TLV_TAG_GYRO_RPM_NOTCH_SOURCE_PITCH_0, FD_PITCH, notch_source, blackboxTlvWriteU8)
+        SYSINFO_RPM_CASES(136, BB_TLV_TAG_GYRO_RPM_NOTCH_CENTER_PITCH_0, FD_PITCH, notch_center, blackboxTlvWriteI16)
+        SYSINFO_RPM_CASES(152, BB_TLV_TAG_GYRO_RPM_NOTCH_Q_PITCH_0, FD_PITCH, notch_q, blackboxTlvWriteU8)
+        SYSINFO_RPM_CASES(168, BB_TLV_TAG_GYRO_RPM_NOTCH_SOURCE_ROLL_0, FD_ROLL, notch_source, blackboxTlvWriteU8)
+        SYSINFO_RPM_CASES(184, BB_TLV_TAG_GYRO_RPM_NOTCH_CENTER_ROLL_0, FD_ROLL, notch_center, blackboxTlvWriteI16)
+        SYSINFO_RPM_CASES(200, BB_TLV_TAG_GYRO_RPM_NOTCH_Q_ROLL_0, FD_ROLL, notch_q, blackboxTlvWriteU8)
+        SYSINFO_RPM_CASES(216, BB_TLV_TAG_GYRO_RPM_NOTCH_SOURCE_YAW_0, FD_YAW, notch_source, blackboxTlvWriteU8)
+        SYSINFO_RPM_CASES(232, BB_TLV_TAG_GYRO_RPM_NOTCH_CENTER_YAW_0, FD_YAW, notch_center, blackboxTlvWriteI16)
+        SYSINFO_RPM_CASES(248, BB_TLV_TAG_GYRO_RPM_NOTCH_Q_YAW_0, FD_YAW, notch_q, blackboxTlvWriteU8)
+#else
+    case 118 ... 263:
+        break;
+#endif
+#if defined(USE_ACC)
+    case 264:
+        written = blackboxTlvWriteU16(BB_TLV_TAG_ACC_LPF_HZ, accelerometerConfig()->acc_lpf_hz * 100);
+        break;
+    case 265:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_ACC_HARDWARE, accelerometerConfig()->acc_hardware);
+        break;
+#else
+    case 264:
+    case 265:
+        break;
+#endif
+#ifdef USE_BARO
+    case 266:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_BARO_HARDWARE, barometerConfig()->baro_hardware);
+        break;
+#else
+    case 266:
+        break;
+#endif
+#ifdef USE_MAG
+    case 267:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_MAG_HARDWARE, compassConfig()->mag_hardware);
+        break;
+#else
+    case 267:
+        break;
+#endif
+    case 268:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_GYRO_CAL_ON_FIRST_ARM, armingConfig()->gyro_cal_on_first_arm);
+        break;
+    case 269:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_SERIAL_RX_PROVIDER, rxConfig()->serialrx_provider);
+        break;
     default:
         return true;
     }
