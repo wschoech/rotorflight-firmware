@@ -47,6 +47,7 @@
 #include "pg/current.h"
 #include "pg/motor.h"
 #include "pg/pilot.h"
+#include "pg/pid.h"
 #include "pg/rx.h"
 #include "pg/voltage.h"
 
@@ -65,6 +66,20 @@
 #define SYSINFO_RATE_PROFILE_ENTRY_COUNT 16
 #define SYSINFO_RATE_PROFILE_TOTAL_COUNT (SYSINFO_RATE_PROFILE_ENTRY_COUNT * CONTROL_RATE_PROFILE_COUNT)
 #define SYSINFO_RATE_PROFILE_END (SYSINFO_RATE_PROFILE_START + SYSINFO_RATE_PROFILE_TOTAL_COUNT)
+#define SYSINFO_PID_PROFILE_START SYSINFO_RATE_PROFILE_END
+enum {
+    PID_SYSINFO_GYRO_CUTOFF = 24,
+    PID_SYSINFO_DTERM_CUTOFF = 27,
+    PID_SYSINFO_BTERM_CUTOFF = 30,
+    PID_SYSINFO_ITERM_RELAX_CUTOFF = 34,
+    PID_SYSINFO_ERROR_LIMIT = 37,
+    PID_SYSINFO_PITCH_COMPENSATION = 59,
+    PID_SYSINFO_CYCLIC_MASTER_GAIN = 60,
+    PID_SYSINFO_YAW_MASTER_GAIN = 61,
+    SYSINFO_PID_PROFILE_ENTRY_COUNT = PID_SYSINFO_YAW_MASTER_GAIN + 1,
+};
+#define SYSINFO_PID_PROFILE_TOTAL_COUNT (SYSINFO_PID_PROFILE_ENTRY_COUNT * PID_PROFILE_COUNT)
+#define SYSINFO_PID_PROFILE_END (SYSINFO_PID_PROFILE_START + SYSINFO_PID_PROFILE_TOTAL_COUNT)
 
 static bool reserveTlvSpace(uint16_t bytes)
 {
@@ -257,6 +272,11 @@ static blackboxTlvTag_e rateProfileTag(blackboxTlvTag_e baseTag, unsigned profil
     return (blackboxTlvTag_e)(baseTag + profileIndex * BB_TLV_RATE_PROFILE_TAG_STRIDE + offset);
 }
 
+static blackboxTlvTag_e pidProfileTag(blackboxTlvTag_e baseTag, unsigned profileIndex, unsigned offset)
+{
+    return (blackboxTlvTag_e)(baseTag + profileIndex * BB_TLV_PID_PROFILE_TAG_STRIDE + offset);
+}
+
 static bool blackboxWriteRateProfileSysinfoEntry(unsigned profileIndex, unsigned entryIndex)
 {
     const controlRateConfig_t *rateProfile = controlRateProfiles(profileIndex);
@@ -293,6 +313,140 @@ static bool blackboxWriteRateProfileSysinfoEntry(unsigned profileIndex, unsigned
     return true;
 }
 
+static bool blackboxWritePidProfileSysinfoEntry(unsigned profileIndex, unsigned entryIndex)
+{
+    const pidProfile_t *pidProfile = pidProfiles(profileIndex);
+
+    switch (entryIndex) {
+    case 0:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_ROLL_PID_P, profileIndex, 0), pidProfile->pid[PID_ROLL].P);
+    case 1:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_ROLL_PID_I, profileIndex, 0), pidProfile->pid[PID_ROLL].I);
+    case 2:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_ROLL_PID_D, profileIndex, 0), pidProfile->pid[PID_ROLL].D);
+    case 3:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_ROLL_PID_F, profileIndex, 0), pidProfile->pid[PID_ROLL].F);
+    case 4:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_ROLL_PID_B, profileIndex, 0), pidProfile->pid[PID_ROLL].B);
+    case 5:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_PITCH_PID_P, profileIndex, 0), pidProfile->pid[PID_PITCH].P);
+    case 6:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_PITCH_PID_I, profileIndex, 0), pidProfile->pid[PID_PITCH].I);
+    case 7:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_PITCH_PID_D, profileIndex, 0), pidProfile->pid[PID_PITCH].D);
+    case 8:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_PITCH_PID_F, profileIndex, 0), pidProfile->pid[PID_PITCH].F);
+    case 9:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_PITCH_PID_B, profileIndex, 0), pidProfile->pid[PID_PITCH].B);
+    case 10:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_YAW_PID_P, profileIndex, 0), pidProfile->pid[PID_YAW].P);
+    case 11:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_YAW_PID_I, profileIndex, 0), pidProfile->pid[PID_YAW].I);
+    case 12:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_YAW_PID_D, profileIndex, 0), pidProfile->pid[PID_YAW].D);
+    case 13:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_YAW_PID_F, profileIndex, 0), pidProfile->pid[PID_YAW].F);
+    case 14:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_YAW_PID_B, profileIndex, 0), pidProfile->pid[PID_YAW].B);
+    case 15:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_LEVEL_ANGLE_STRENGTH, profileIndex, 0), pidProfile->angle.level_strength);
+    case 16:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_LEVEL_ANGLE_LIMIT, profileIndex, 0), pidProfile->angle.level_limit);
+    case 17:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_LEVEL_HORIZON_STRENGTH, profileIndex, 0), pidProfile->horizon.level_strength);
+    case 18:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_LEVEL_HORIZON_TRANSITION, profileIndex, 0), pidProfile->horizon.transition);
+    case 19:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_GOVERNOR_PID_P, profileIndex, 0), pidProfile->governor.p_gain);
+    case 20:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_GOVERNOR_PID_I, profileIndex, 0), pidProfile->governor.i_gain);
+    case 21:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_GOVERNOR_PID_D, profileIndex, 0), pidProfile->governor.d_gain);
+    case 22:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_GOVERNOR_PID_F, profileIndex, 0), pidProfile->governor.f_gain);
+    case 23:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_GOVERNOR_GAIN, profileIndex, 0), pidProfile->governor.gain);
+    case PID_SYSINFO_GYRO_CUTOFF:
+    case PID_SYSINFO_GYRO_CUTOFF + 1:
+    case PID_SYSINFO_GYRO_CUTOFF + 2: {
+        const unsigned axis = entryIndex - PID_SYSINFO_GYRO_CUTOFF;
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_ROLL_BW_GYRO, profileIndex, axis), pidProfile->gyro_cutoff[axis]);
+    }
+    case PID_SYSINFO_DTERM_CUTOFF:
+    case PID_SYSINFO_DTERM_CUTOFF + 1:
+    case PID_SYSINFO_DTERM_CUTOFF + 2: {
+        const unsigned axis = entryIndex - PID_SYSINFO_DTERM_CUTOFF;
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_ROLL_BW_DTERM, profileIndex, axis), pidProfile->dterm_cutoff[axis]);
+    }
+    case PID_SYSINFO_BTERM_CUTOFF:
+    case PID_SYSINFO_BTERM_CUTOFF + 1:
+    case PID_SYSINFO_BTERM_CUTOFF + 2: {
+        const unsigned axis = entryIndex - PID_SYSINFO_BTERM_CUTOFF;
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_ROLL_BW_BTERM, profileIndex, axis), pidProfile->bterm_cutoff[axis]);
+    }
+    case 33:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_ITERM_RELAX_TYPE, profileIndex, 0), pidProfile->iterm_relax_type);
+    case PID_SYSINFO_ITERM_RELAX_CUTOFF:
+    case PID_SYSINFO_ITERM_RELAX_CUTOFF + 1:
+    case PID_SYSINFO_ITERM_RELAX_CUTOFF + 2: {
+        const unsigned axis = entryIndex - PID_SYSINFO_ITERM_RELAX_CUTOFF;
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_ITERM_RELAX_CUTOFF_ROLL, profileIndex, axis), pidProfile->iterm_relax_cutoff[axis]);
+    }
+    case PID_SYSINFO_ERROR_LIMIT:
+    case PID_SYSINFO_ERROR_LIMIT + 1:
+    case PID_SYSINFO_ERROR_LIMIT + 2: {
+        const unsigned axis = entryIndex - PID_SYSINFO_ERROR_LIMIT;
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_ERROR_LIMIT_ROLL, profileIndex, axis), pidProfile->error_limit[axis]);
+    }
+    case 40:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_ERROR_DECAY_TIME_CYCLIC, profileIndex, 0), pidProfile->error_decay_time_cyclic);
+    case 41:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_ERROR_DECAY_LIMIT_CYCLIC, profileIndex, 0), pidProfile->error_decay_limit_cyclic);
+    case 42:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_ERROR_DECAY_TIME_GROUND, profileIndex, 0), pidProfile->error_decay_time_ground);
+    case 43:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_CYCLIC_COUPLING_GAIN, profileIndex, 0), pidProfile->cyclic_cross_coupling_gain);
+    case 44:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_CYCLIC_COUPLING_RATIO, profileIndex, 0), pidProfile->cyclic_cross_coupling_ratio);
+    case 45:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_CYCLIC_COUPLING_CUTOFF, profileIndex, 0), pidProfile->cyclic_cross_coupling_cutoff);
+    case 46:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_YAW_CW_STOP_GAIN, profileIndex, 0), pidProfile->yaw_cw_stop_gain);
+    case 47:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_YAW_CCW_STOP_GAIN, profileIndex, 0), pidProfile->yaw_ccw_stop_gain);
+    case 48:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_YAW_PRECOMP_CUTOFF, profileIndex, 0), pidProfile->yaw_precomp_cutoff);
+    case 49:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_YAW_CYCLIC_FF_GAIN, profileIndex, 0), pidProfile->yaw_cyclic_ff_gain);
+    case 50:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_YAW_COLLECTIVE_FF_GAIN, profileIndex, 0), pidProfile->yaw_collective_ff_gain);
+    case 51:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_YAW_INERTIA_PRECOMP_GAIN, profileIndex, 0), pidProfile->yaw_inertia_precomp_gain);
+    case 52:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_YAW_INERTIA_PRECOMP_CUTOFF, profileIndex, 0), pidProfile->yaw_inertia_precomp_cutoff);
+    case 53:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_YAW_TTA_GAIN, profileIndex, 0), pidProfile->governor.tta_gain);
+    case 54:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_YAW_TTA_LIMIT, profileIndex, 0), pidProfile->governor.tta_limit);
+    case 55:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_HSI_GAIN_ROLL, profileIndex, 0), pidProfile->pid[PID_ROLL].O);
+    case 56:
+        return blackboxTlvWriteU16(pidProfileTag(BB_TLV_TAG_HSI_GAIN_PITCH, profileIndex, 0), pidProfile->pid[PID_PITCH].O);
+    case 57:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_HSI_LIMIT_ROLL, profileIndex, 0), pidProfile->offset_limit[0]);
+    case 58:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_HSI_LIMIT_PITCH, profileIndex, 0), pidProfile->offset_limit[1]);
+    case PID_SYSINFO_PITCH_COMPENSATION:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_PITCH_COMPENSATION, profileIndex, 0), pidProfile->pitch_collective_ff_gain);
+    case PID_SYSINFO_CYCLIC_MASTER_GAIN:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_CYCLIC_MASTER_GAIN, profileIndex, 0), pidProfile->cyclic_master_gain);
+    case PID_SYSINFO_YAW_MASTER_GAIN:
+        return blackboxTlvWriteU8(pidProfileTag(BB_TLV_TAG_YAW_MASTER_GAIN, profileIndex, 0), pidProfile->yaw_master_gain);
+    }
+
+    return true;
+}
+
 bool blackboxWriteSysinfo(void)
 {
     bool written = true;
@@ -311,9 +465,26 @@ bool blackboxWriteSysinfo(void)
         return false;
     }
 
+    if (xmitState.headerIndex >= SYSINFO_PID_PROFILE_START && xmitState.headerIndex < SYSINFO_PID_PROFILE_END) {
+        const unsigned pidProfileEntry = xmitState.headerIndex - SYSINFO_PID_PROFILE_START;
+        written = blackboxWritePidProfileSysinfoEntry(
+            pidProfileEntry / SYSINFO_PID_PROFILE_ENTRY_COUNT,
+            pidProfileEntry % SYSINFO_PID_PROFILE_ENTRY_COUNT);
+
+        if (written) {
+            ++xmitState.headerIndex;
+        }
+
+        return false;
+    }
+
+    const int rateProfileExtraCount = SYSINFO_RATE_PROFILE_TOTAL_COUNT - SYSINFO_RATE_PROFILE_ENTRY_COUNT;
+    const int pidProfileExtraCount = SYSINFO_PID_PROFILE_TOTAL_COUNT - SYSINFO_PID_PROFILE_ENTRY_COUNT;
     const int headerIndex = (xmitState.headerIndex < SYSINFO_RATE_PROFILE_END)
         ? xmitState.headerIndex
-        : xmitState.headerIndex - (SYSINFO_RATE_PROFILE_TOTAL_COUNT - SYSINFO_RATE_PROFILE_ENTRY_COUNT);
+        : (xmitState.headerIndex < SYSINFO_PID_PROFILE_END)
+            ? xmitState.headerIndex - rateProfileExtraCount
+            : xmitState.headerIndex - rateProfileExtraCount - pidProfileExtraCount;
 
     switch (headerIndex) {
     case 0:
@@ -423,6 +594,12 @@ bool blackboxWriteSysinfo(void)
         break;
     case 22:
         written = blackboxTlvWriteU8(BB_TLV_TAG_FILTER_PROCESS_DENOM, activeFilterLoopDenom);
+        break;
+    case 99:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_DEADBAND, rcControlsConfig()->rc_deadband);
+        break;
+    case 100:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_YAW_DEADBAND, rcControlsConfig()->rc_yaw_deadband);
         break;
     default:
         return true;
