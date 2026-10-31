@@ -775,6 +775,8 @@ static void blackboxStart(void)
     blackboxHistory[2] = &blackboxHistoryRing[2];
 
     vbatReference = getBatteryVoltageSample();
+    xmitState.initialPidProfileIndex = getCurrentPidProfileIndex();
+    xmitState.initialRateProfileIndex = getCurrentControlRateProfileIndex();
 
     //No need to clear the content of blackboxHistoryRing since our first frame will be an intra which overwrites it
 

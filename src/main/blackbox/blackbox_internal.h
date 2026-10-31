@@ -27,6 +27,8 @@
 
 typedef struct xmitState {
     uint32_t headerIndex;
+    uint8_t initialPidProfileIndex;
+    uint8_t initialRateProfileIndex;
 
     /* Since these fields are used during different blackbox states (never simultaneously) we can
      * overlap them to save on RAM
