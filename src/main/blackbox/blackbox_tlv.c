@@ -755,6 +755,12 @@ bool blackboxWriteSysinfo(void)
     case 279:
         written = blackboxTlvWriteU32(BB_TLV_TAG_FIELDS_MASK, blackboxConfig()->fields);
         break;
+    case 280:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_INITIAL_PID_PROFILE, xmitState.initialPidProfileIndex);
+        break;
+    case 281:
+        written = blackboxTlvWriteU8(BB_TLV_TAG_INITIAL_RATE_PROFILE, xmitState.initialRateProfileIndex);
+        break;
     default:
         return true;
     }
