@@ -27,8 +27,9 @@
 #include "emfat.h"
 #include "emfat_file.h"
 
+#include "blackbox/blackbox_tlv.h"
+
 #include "common/printf.h"
-#include "common/strtol.h"
 #include "common/time.h"
 #include "common/utils.h"
 
@@ -42,11 +43,9 @@
 #include "pg/flash.h"
 #include "pg/pilot.h"
 
-#include "msc/usbd_storage.h"
-
 #define EMFAT_MAX_LOG_ENTRY 100
 
-#define HDR_BUF_SIZE 32
+#define DATETIME_SIZE 19
 
 #ifdef USE_EMFAT_AUTORUN
 static const char autorun_file[] =
@@ -271,105 +270,179 @@ static void emfat_set_log_entry(emfat_entry_t *entry, uint32_t offset, uint32_t 
     entry->cma_time[2] = entry->cma_time[0];
 }
 
-static int emfat_find_log(emfat_entry_t *entry, int maxCount, int flashfsUsedSpace)
+static int emfat_parse_decimal(const uint8_t *text, unsigned length)
 {
-    static uint8_t buffer[HDR_BUF_SIZE];
+    int value = 0;
 
-    const char *logHeader = "H Product:Blackbox";
-    int lenLogHeader = strlen(logHeader);
-    const char *timeHeader = "H Log start datetime:";
-    int lenTimeHeader = strlen(timeHeader);
+    for (unsigned i = 0; i < length; i++) {
+        if (text[i] < '0' || text[i] > '9') {
+            return -1;
+        }
 
-    int timeHeaderMatched = 0;
-    int lastOffset = -1;
-    int currOffset = 0;
-    int buffOffset;
-    int hdrOffset;
-    int fileNumber = 1;
+        value = value * 10 + text[i] - '0';
+    }
+
+    return value;
+}
+
+static uint32_t emfat_parse_datetime(const uint8_t *text)
+{
+    if (text[4] != '-' || text[7] != '-' || text[10] != 'T' || text[13] != ':' || text[16] != ':') {
+        return 0;
+    }
+
+    const int year = emfat_parse_decimal(&text[0], 4);
+    const int month = emfat_parse_decimal(&text[5], 2);
+    const int day = emfat_parse_decimal(&text[8], 2);
+    const int hour = emfat_parse_decimal(&text[11], 2);
+    const int minute = emfat_parse_decimal(&text[14], 2);
+    const int second = emfat_parse_decimal(&text[17], 2);
+
+    if (year < 1980 || year > 2107 || month < 1 || month > 12 ||
+        hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+        return 0;
+    }
+
+    static const uint8_t daysPerMonth[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    int daysInMonth = daysPerMonth[month - 1];
+    if (month == 2 && (year % 4 == 0) && (year % 100 != 0 || year % 400 == 0)) {
+        daysInMonth++;
+    }
+
+    if (day < 1 || day > daysInMonth) {
+        return 0;
+    }
+
+    return EMFAT_ENCODE_CMA_TIME(day, month, year, hour, minute, second);
+}
+
+static uint16_t emfat_read_u16(const uint8_t *buffer)
+{
+    return buffer[0] | (buffer[1] << 8);
+}
+
+static uint32_t emfat_find_tlv_time(uint32_t start, uint32_t end, uint8_t *buffer)
+{
+    if (end < start || end - start < BLACKBOX_TLV_PREFIX_SIZE) {
+        return 0;
+    }
+
+    uint32_t offset = start + BLACKBOX_TLV_PREFIX_SIZE;
+    uint32_t timestamp = 0;
+    bool datetimeFound = false;
+
+    while (offset < end) {
+        const uint32_t remaining = end - offset;
+        const unsigned readLength = remaining < BLACKBOX_TLV_RECORD_HEADER_SIZE
+            ? remaining
+            : BLACKBOX_TLV_RECORD_HEADER_SIZE;
+
+        if (readLength != BLACKBOX_TLV_RECORD_HEADER_SIZE ||
+            flashfsReadAbs(offset, buffer, readLength) != (int)readLength) {
+            return 0;
+        }
+
+        const uint16_t tag = emfat_read_u16(&buffer[0]);
+        const uint16_t type = emfat_read_u16(&buffer[2]);
+        const uint16_t size = emfat_read_u16(&buffer[4]);
+        offset += BLACKBOX_TLV_RECORD_HEADER_SIZE;
+
+        if (size > end - offset) {
+            return 0;
+        }
+
+        if (tag == BB_TLV_TAG_END_OF_HEADERS) {
+            if (type != BB_TLV_TYPE_MARKER || size != 0) {
+                return 0;
+            }
+
+            return timestamp;
+        }
+
+        if (!datetimeFound && tag == BB_TLV_TAG_LOG_START_DATETIME &&
+            type == BB_TLV_TYPE_STRING && size >= DATETIME_SIZE) {
+            const uint32_t payloadRemaining = end - offset;
+            const unsigned readLength = payloadRemaining < DATETIME_SIZE ? payloadRemaining : DATETIME_SIZE;
+
+            if (readLength != DATETIME_SIZE ||
+                flashfsReadAbs(offset, buffer, readLength) != (int)readLength) {
+                return 0;
+            }
+
+            timestamp = emfat_parse_datetime(buffer);
+            datetimeFound = true;
+        }
+
+        offset += size;
+    }
+
+    return 0;
+}
+
+static void emfat_add_log(emfat_entry_t *entry, int fileNumber, uint32_t start, uint32_t end, uint8_t *buffer)
+{
+    entry->cma_time[0] = emfat_find_tlv_time(start, end, buffer);
+    if (entry->cma_time[0] == 0) {
+        entry->cma_time[0] = cmaTime;
+    }
+
+    emfat_set_log_file_name(entry, fileNumber);
+    emfat_set_log_entry(entry, start, end - start);
+}
+
+static int emfat_find_log(emfat_entry_t *entry, int maxCount, uint32_t flashfsUsedSpace)
+{
+    static uint8_t buffer[DATETIME_SIZE];
+
+    const flashGeometry_t *geometry = flashGetGeometry();
+    if (maxCount <= 0 || !geometry || geometry->pageSize == 0) {
+        return 0;
+    }
+
+    uint32_t currOffset = 0;
+    uint32_t lastOffset = 0;
+    bool haveLog = false;
     int logCount = 0;
 
-    for ( ; currOffset < flashfsUsedSpace ; currOffset += flashGetGeometry()->pageSize) {
-
+    while (currOffset < flashfsUsedSpace) {
         mscSetActive();
         mscActivityLed();
 
-        flashfsReadAbs(currOffset, buffer, HDR_BUF_SIZE);
+        const uint32_t remaining = flashfsUsedSpace - currOffset;
+        const unsigned readLength = remaining < BLACKBOX_TLV_PREFIX_SIZE
+            ? remaining
+            : BLACKBOX_TLV_PREFIX_SIZE;
 
-        if (strncmp((char *)buffer, logHeader, lenLogHeader)) {
-            continue;
-        }
-
-        // The length of the previous record is now known
-        if (lastOffset != -1) {
-            // Record the previous entry
-            emfat_set_log_file_name(entry, fileNumber);
-            emfat_set_log_entry(entry, lastOffset, currOffset - lastOffset);
-
-            entry++;
-            logCount++;
-            fileNumber++;
-        }
-
-        // Find the "Log start datetime" entry, example encoding "H Log start datetime:2019-08-15T13:18:22.199+00:00"
-        buffOffset = lenLogHeader;
-        hdrOffset = currOffset;
-
-        // Set the default timestamp for this log entry in case the timestamp is not found
-        entry->cma_time[0] = cmaTime;
-
-        // Search for the timestamp record
-        while (true) {
-            if (buffer[buffOffset++] == timeHeader[timeHeaderMatched]) {
-                // This matches the header we're looking for so far
-                if (++timeHeaderMatched == lenTimeHeader) {
-                    // Complete match so read date/time into buffer
-                    flashfsReadAbs(hdrOffset + buffOffset, buffer, HDR_BUF_SIZE);
-
-                    // Extract the time values to create the CMA time
-                    char *nextToken = (char *)buffer;
-                    int year = strtoul(nextToken, &nextToken, 10);
-                    int month = strtoul(++nextToken, &nextToken, 10);
-                    int day = strtoul(++nextToken, &nextToken, 10);
-                    int hour = strtoul(++nextToken, &nextToken, 10);
-                    int min = strtoul(++nextToken, &nextToken, 10);
-                    int sec = strtoul(++nextToken, NULL, 10);
-
-                    // Set the file creation time
-                    if (year) {
-                        entry->cma_time[0] = EMFAT_ENCODE_CMA_TIME(day, month, year, hour, min, sec);
-                    }
-
-                    break;
-                }
-            } else {
-                timeHeaderMatched = 0;
-            }
-
-            if (buffOffset == HDR_BUF_SIZE) {
-                // Read the next portion of the header
-                hdrOffset += HDR_BUF_SIZE;
-
-                // Check for flash overflow
-                if (hdrOffset > flashfsUsedSpace) {
-                    break;
-                }
-
-                flashfsReadAbs(hdrOffset, buffer, HDR_BUF_SIZE);
-                buffOffset = 0;
-            }
-        }
-
-        if (fileNumber == maxCount) {
+        if (flashfsReadAbs(currOffset, buffer, readLength) != (int)readLength) {
             break;
         }
 
-        lastOffset = currOffset;
+        if (readLength == BLACKBOX_TLV_PREFIX_SIZE &&
+            memcmp(buffer, BLACKBOX_TLV_MAGIC, BLACKBOX_TLV_MAGIC_SIZE) == 0 &&
+            emfat_read_u16(&buffer[BLACKBOX_TLV_MAGIC_SIZE]) == BLACKBOX_TLV_VERSION) {
+            if (haveLog) {
+                emfat_add_log(entry, logCount + 1, lastOffset, currOffset, buffer);
+                entry++;
+                logCount++;
+
+                if (logCount == maxCount) {
+                    return logCount;
+                }
+            }
+
+            lastOffset = currOffset;
+            haveLog = true;
+        }
+
+        if (remaining <= geometry->pageSize) {
+            break;
+        }
+
+        currOffset += geometry->pageSize;
     }
 
-    // Now add the final entry
-    if (fileNumber < maxCount && lastOffset != currOffset && lastOffset != -1) {
-        emfat_set_log_file_name(entry, fileNumber);
-        emfat_set_log_entry(entry, lastOffset, currOffset - lastOffset);
+    if (haveLog && logCount < maxCount) {
+        emfat_add_log(entry, logCount + 1, lastOffset, flashfsUsedSpace, buffer);
         logCount++;
     }
 
@@ -406,7 +479,7 @@ void emfat_init_files(void)
     flashfsInit();
     LED0_OFF;
 
-    const int flashfsUsedSpace = flashfsGetOffset();
+    const uint32_t flashfsUsedSpace = flashfsGetOffset();
 
     // Detect and create entries for each individual log
     const int logCount = emfat_find_log(entry, EMFAT_MAX_LOG_ENTRY, flashfsUsedSpace);
