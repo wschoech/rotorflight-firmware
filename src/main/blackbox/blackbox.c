@@ -92,8 +92,7 @@
 
 #define BLACKBOX_SHUTDOWN_TIMEOUT_MILLIS 200
 
-static const uint8_t blackboxHeaderMagic[] = {'R', 'T', 'F', 'L', 'B', 'B', 'L'};
-static const uint16_t blackboxDataVersion = 3;
+static const uint8_t blackboxHeaderMagic[] = BLACKBOX_TLV_MAGIC;
 
 typedef enum BlackboxState {
     BLACKBOX_STATE_DISABLED = 0,
@@ -1318,15 +1317,15 @@ void blackboxUpdate(timeUs_t currentTimeUs)
          */
         if (millis() > xmitState.u.startTime + 100) {
             if (blackboxDeviceReserveBufferSpace(BLACKBOX_TARGET_HEADER_BUDGET_PER_ITERATION) == BLACKBOX_RESERVE_SUCCESS) {
-                const uint32_t magicSize = sizeof(blackboxHeaderMagic);
-                const uint32_t totalHeaderSize = magicSize + sizeof(blackboxDataVersion);
+                const uint32_t magicSize = BLACKBOX_TLV_MAGIC_SIZE;
+                const uint32_t totalHeaderSize = BLACKBOX_TLV_PREFIX_SIZE;
 
                 for (int i = 0; i < BLACKBOX_TARGET_HEADER_BUDGET_PER_ITERATION && xmitState.headerIndex < totalHeaderSize; i++, xmitState.headerIndex++) {
                     if (xmitState.headerIndex < magicSize) {
                         blackboxWrite(blackboxHeaderMagic[xmitState.headerIndex]);
                     } else {
                         const uint32_t versionByteIndex = xmitState.headerIndex - magicSize;
-                        blackboxWrite((blackboxDataVersion >> (versionByteIndex * 8)) & 0xFF);
+                        blackboxWrite((BLACKBOX_TLV_VERSION >> (versionByteIndex * 8)) & 0xFF);
                     }
                     blackboxHeaderBudget--;
                 }

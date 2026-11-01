@@ -25,6 +25,13 @@
 
 #include "blackbox_fielddefs.h"
 
+#define BLACKBOX_TLV_MAGIC "RTFLBBL"
+#define BLACKBOX_TLV_MAGIC_SIZE 7U
+#define BLACKBOX_TLV_VERSION 3U
+#define BLACKBOX_TLV_VERSION_SIZE 2U
+#define BLACKBOX_TLV_PREFIX_SIZE (BLACKBOX_TLV_MAGIC_SIZE + BLACKBOX_TLV_VERSION_SIZE)
+#define BLACKBOX_TLV_RECORD_HEADER_SIZE 6U
+
 // TLV Header Format:
 // - Tag: uint16_t (record identifier)
 // - Type: uint16_t (payload encoding)

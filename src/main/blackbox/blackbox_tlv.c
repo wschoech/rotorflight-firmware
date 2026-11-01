@@ -64,10 +64,6 @@
 #include <stdbool.h>
 #include <string.h>
 
-#define TLV_TAG_SIZE_IN_BYTES sizeof(uint16_t)
-#define TLV_TYPE_SIZE_IN_BYTES sizeof(uint16_t)
-#define TLV_SIZE_SIZE_IN_BYTES sizeof(uint16_t)
-#define TLV_HEADER_SIZE (TLV_TAG_SIZE_IN_BYTES + TLV_TYPE_SIZE_IN_BYTES + TLV_SIZE_SIZE_IN_BYTES)
 
 #define SYSINFO_RATE_PROFILE_START 23
 #define SYSINFO_RATE_PROFILE_ENTRY_COUNT 16
@@ -107,7 +103,7 @@ static void writeTlvHeader(blackboxTlvTag_e tag, blackboxTlvType_e type, uint16_
 static bool writeTlvU8(blackboxTlvTag_e tag, blackboxTlvType_e type, uint8_t value)
 {
     const uint16_t writeSize = sizeof(value);
-    if (!reserveTlvSpace(TLV_HEADER_SIZE + writeSize))
+    if (!reserveTlvSpace(BLACKBOX_TLV_RECORD_HEADER_SIZE + writeSize))
         return false;
 
     writeTlvHeader(tag, type, writeSize);
@@ -118,7 +114,7 @@ static bool writeTlvU8(blackboxTlvTag_e tag, blackboxTlvType_e type, uint8_t val
 static bool writeTlvU16(blackboxTlvTag_e tag, blackboxTlvType_e type, uint16_t value)
 {
     const uint16_t writeSize = sizeof(value);
-    if (!reserveTlvSpace(TLV_HEADER_SIZE + writeSize))
+    if (!reserveTlvSpace(BLACKBOX_TLV_RECORD_HEADER_SIZE + writeSize))
         return false;
 
     writeTlvHeader(tag, type, writeSize);
@@ -129,7 +125,7 @@ static bool writeTlvU16(blackboxTlvTag_e tag, blackboxTlvType_e type, uint16_t v
 static bool writeTlvU32(blackboxTlvTag_e tag, blackboxTlvType_e type, uint32_t value)
 {
     const uint16_t writeSize = sizeof(value);
-    if (!reserveTlvSpace(TLV_HEADER_SIZE + writeSize))
+    if (!reserveTlvSpace(BLACKBOX_TLV_RECORD_HEADER_SIZE + writeSize))
         return false;
 
     writeTlvHeader(tag, type, writeSize);
@@ -174,7 +170,7 @@ bool blackboxTlvWriteString(blackboxTlvTag_e tag, const char* str)
         str = "";
 
     const uint16_t length = strlen(str);
-    const uint16_t totalBytes = TLV_HEADER_SIZE + length; // TODO check if this fits in uint16_t?
+    const uint16_t totalBytes = BLACKBOX_TLV_RECORD_HEADER_SIZE + length; // TODO check if this fits in uint16_t?
 
     if (!reserveTlvSpace(totalBytes))
         return false;
@@ -186,7 +182,7 @@ bool blackboxTlvWriteString(blackboxTlvTag_e tag, const char* str)
 
 bool blackboxTlvWriteEndMarker(void)
 {
-    if (!reserveTlvSpace(TLV_HEADER_SIZE))
+    if (!reserveTlvSpace(BLACKBOX_TLV_RECORD_HEADER_SIZE))
         return false;
 
     writeTlvHeader(BB_TLV_TAG_END_OF_HEADERS, BB_TLV_TYPE_MARKER, 0);
@@ -215,7 +211,7 @@ bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldD
         }
 
         // Write TLV header
-        if (!reserveTlvSpace(TLV_HEADER_SIZE)) {
+        if (!reserveTlvSpace(BLACKBOX_TLV_RECORD_HEADER_SIZE)) {
             return true; // Try again later
         }
 
