@@ -82,6 +82,22 @@ class BlackboxTlvParserTest(unittest.TestCase):
             ("BB_TLV_TAG_INITIAL_RATE_PROFILE", 3),
         ])
 
+    def test_rejects_malformed_end_marker(self):
+        prefix = tlv.BLACKBOX_TLV_MAGIC + struct.pack("<H", 3)
+        malformed_markers = (
+            record(0xFFFF, tlv.TlvType.UINT8, b"\x00"),
+            record(0xFFFF, tlv.TlvType.MARKER, b"\x00"),
+        )
+
+        for marker in malformed_markers:
+            for stop_at_end in (False, True):
+                with self.subTest(marker=marker, stop_at_end=stop_at_end):
+                    with self.assertRaisesRegex(
+                        tlv.TlvParseError,
+                        "END_OF_HEADERS must use MARKER type with empty payload",
+                    ):
+                        list(tlv.parse_tlv_records(prefix + marker, stop_at_end=stop_at_end))
+
     def test_rejects_incomplete_or_unsupported_firmware_version(self):
         for suffix in (b"", b"\x03"):
             with self.subTest(suffix=suffix):

@@ -249,6 +249,9 @@ def parse_tlv_records(data: bytes, stop_at_end: bool = False) -> Iterable[TlvRec
         payload = data[offset:offset + size]
         offset += size
 
+        if tag == 0xFFFF and (value_type != TlvType.MARKER or size != 0):
+            raise TlvParseError("END_OF_HEADERS must use MARKER type with empty payload")
+
         record = decode_record(record_offset, tag, value_type, size, payload)
         yield record
 
