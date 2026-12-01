@@ -39,7 +39,7 @@ typedef struct xmitState {
 
 extern xmitState_t xmitState;
 
-uint8_t blackboxGetRateDenom(void);
+uint32_t blackboxGetRateDenom(void);
 
 bool isFieldEnabled(FlightLogFieldSelect_e field);
 void blackboxBuildConditionCache(void);
