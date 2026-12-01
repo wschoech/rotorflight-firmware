@@ -191,14 +191,21 @@ bool blackboxTlvWriteEndMarker(void)
     return true;
 }
 
+enum {
+    TLV_FIELD_BASE_BYTES = 5,  // NUL, index, signedness, I predictor, I encoding
+    TLV_FIELD_DELTA_BYTES = 2, // P predictor, P encoding
+};
+
 bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldDefinitionSet_t *fieldSet)
 {
     const char *fieldDefinitions = fieldSet->definitions;
     const bool hasConditions = fieldSet->conditionOffset >= 0;
 
-    // Each field stores name + NUL, index, signed flag, predictor, encoding,
-    // plus the P-frame predictor and encoding for delta field sets.
-    // On first call, calculate total payload size
+    // The RAW payload contains each enabled field's NUL-terminated name and
+    // metadata bytes. The condition byte and C struct padding stay off wire.
+    // Pass one determines the complete TLV length before writing its header;
+    // pass two streams at most five fields per call, retrying on buffer waits
+    // without allocating a field cache.
     if (xmitState.u.fieldIndex == -1) {
         uint32_t payloadSize = 0;
 
@@ -208,7 +215,7 @@ bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldD
             if (!hasConditions || testBlackboxCondition(*(const uint8_t *)((const char *)def + fieldSet->conditionOffset))) {
                 const size_t nameLength = strlen(def->name);
 
-                payloadSize += nameLength + 5 + (fieldSet->isDelta ? 2 : 0);
+                payloadSize += nameLength + TLV_FIELD_BASE_BYTES + (fieldSet->isDelta ? TLV_FIELD_DELTA_BYTES : 0);
             }
         }
 
@@ -230,7 +237,7 @@ bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldD
 
         if (!hasConditions || testBlackboxCondition(*(const uint8_t *)((const char *)fieldDef + fieldSet->conditionOffset))) {
             const size_t nameLength = strlen(fieldDef->name);
-            const uint32_t fieldSize = nameLength + 5 + (fieldSet->isDelta ? 2 : 0);
+            const uint32_t fieldSize = nameLength + TLV_FIELD_BASE_BYTES + (fieldSet->isDelta ? TLV_FIELD_DELTA_BYTES : 0);
 
             if (!reserveTlvSpace(fieldSize)) {
                 return true; // Try again later
