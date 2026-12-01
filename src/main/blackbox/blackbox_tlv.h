@@ -52,7 +52,6 @@ typedef enum {
 
     BB_TLV_TAG_I_INTERVAL           = 0x10,
     BB_TLV_TAG_P_INTERVAL           = 0x11,
-    BB_TLV_TAG_P_RATIO              = 0x12,
 
     BB_TLV_TAG_FEATURES = 0x0100,
     BB_TLV_TAG_GYRO_SCALE = 0x0101,

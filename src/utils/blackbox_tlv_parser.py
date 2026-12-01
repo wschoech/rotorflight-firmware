@@ -47,6 +47,7 @@ TAG_NAMES = {
     0x0006: "BB_TLV_TAG_CRAFT_NAME",
     0x0010: "BB_TLV_TAG_I_INTERVAL",
     0x0011: "BB_TLV_TAG_P_INTERVAL",
+    # Older version-3 writers emitted this redundant tag; new writers omit it.
     0x0012: "BB_TLV_TAG_P_RATIO",
     0x0020: "BB_TLV_TAG_FIELD_DEF_MAIN",
     0x0021: "BB_TLV_TAG_FIELD_DEF_GPS_H",

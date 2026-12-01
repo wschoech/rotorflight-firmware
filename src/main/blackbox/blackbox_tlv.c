@@ -62,11 +62,17 @@
 #include <string.h>
 
 
-#define SYSINFO_RATE_PROFILE_START 23
-#define SYSINFO_RATE_PROFILE_ENTRY_COUNT 16
-#define SYSINFO_RATE_PROFILE_TOTAL_COUNT (SYSINFO_RATE_PROFILE_ENTRY_COUNT * CONTROL_RATE_PROFILE_COUNT)
-#define SYSINFO_RATE_PROFILE_END (SYSINFO_RATE_PROFILE_START + SYSINFO_RATE_PROFILE_TOTAL_COUNT)
-#define SYSINFO_PID_PROFILE_START SYSINFO_RATE_PROFILE_END
+// Transmission-state slots, not TLV tag IDs. Fixed sysinfo is followed by
+// post-local metadata, then all rate profiles and all PID profiles.
+enum {
+    SYSINFO_FIXED_ENTRY_COUNT = 22,
+    SYSINFO_POST_ENTRY_COUNT = 184,
+    SYSINFO_RATE_PROFILE_ENTRY_COUNT = 16,
+    SYSINFO_RATE_PROFILE_START = SYSINFO_FIXED_ENTRY_COUNT + SYSINFO_POST_ENTRY_COUNT,
+    SYSINFO_RATE_PROFILE_END = SYSINFO_RATE_PROFILE_START + SYSINFO_RATE_PROFILE_ENTRY_COUNT * CONTROL_RATE_PROFILE_COUNT,
+    SYSINFO_PID_PROFILE_START = SYSINFO_RATE_PROFILE_END,
+};
+// Offsets within one PID profile (62 entries), not wire tag numbers.
 enum {
     PID_SYSINFO_GYRO_CUTOFF = 24,
     PID_SYSINFO_DTERM_CUTOFF = 27,
@@ -77,9 +83,8 @@ enum {
     PID_SYSINFO_CYCLIC_MASTER_GAIN = 60,
     PID_SYSINFO_YAW_MASTER_GAIN = 61,
     SYSINFO_PID_PROFILE_ENTRY_COUNT = PID_SYSINFO_YAW_MASTER_GAIN + 1,
+    SYSINFO_PID_PROFILE_END = SYSINFO_PID_PROFILE_START + SYSINFO_PID_PROFILE_ENTRY_COUNT * PID_PROFILE_COUNT,
 };
-#define SYSINFO_PID_PROFILE_TOTAL_COUNT (SYSINFO_PID_PROFILE_ENTRY_COUNT * PID_PROFILE_COUNT)
-#define SYSINFO_PID_PROFILE_END (SYSINFO_PID_PROFILE_START + SYSINFO_PID_PROFILE_TOTAL_COUNT)
 
 static bool reserveTlvSpace(uint16_t bytes)
 {
@@ -186,14 +191,21 @@ bool blackboxTlvWriteEndMarker(void)
     return true;
 }
 
+enum {
+    TLV_FIELD_BASE_BYTES = 5,  // NUL, index, signedness, I predictor, I encoding
+    TLV_FIELD_DELTA_BYTES = 2, // P predictor, P encoding
+};
+
 bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldDefinitionSet_t *fieldSet)
 {
     const char *fieldDefinitions = fieldSet->definitions;
     const bool hasConditions = fieldSet->conditionOffset >= 0;
 
-    // Each field stores name + NUL, index, signed flag, predictor, encoding,
-    // plus the P-frame predictor and encoding for delta field sets.
-    // On first call, calculate total payload size
+    // The RAW payload contains each enabled field's NUL-terminated name and
+    // metadata bytes. The condition byte and C struct padding stay off wire.
+    // Pass one determines the complete TLV length before writing its header;
+    // pass two streams at most five fields per call, retrying on buffer waits
+    // without allocating a field cache.
     if (xmitState.u.fieldIndex == -1) {
         uint32_t payloadSize = 0;
 
@@ -203,7 +215,7 @@ bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldD
             if (!hasConditions || testBlackboxCondition(*(const uint8_t *)((const char *)def + fieldSet->conditionOffset))) {
                 const size_t nameLength = strlen(def->name);
 
-                payloadSize += nameLength + 5 + (fieldSet->isDelta ? 2 : 0);
+                payloadSize += nameLength + TLV_FIELD_BASE_BYTES + (fieldSet->isDelta ? TLV_FIELD_DELTA_BYTES : 0);
             }
         }
 
@@ -225,7 +237,7 @@ bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldD
 
         if (!hasConditions || testBlackboxCondition(*(const uint8_t *)((const char *)fieldDef + fieldSet->conditionOffset))) {
             const size_t nameLength = strlen(fieldDef->name);
-            const uint32_t fieldSize = nameLength + 5 + (fieldSet->isDelta ? 2 : 0);
+            const uint32_t fieldSize = nameLength + TLV_FIELD_BASE_BYTES + (fieldSet->isDelta ? TLV_FIELD_DELTA_BYTES : 0);
 
             if (!reserveTlvSpace(fieldSize)) {
                 return true; // Try again later
@@ -267,6 +279,8 @@ bool blackboxTlvWriteFieldDefinitions(blackboxTlvTag_e tag, const blackboxFieldD
         break; \
     }
 
+// _ROLL is the axis-zero base: offsets 0/1/2 select roll/pitch/yaw.
+// Each profile advances its tag IDs by 0x0100 (the stride in blackbox_tlv.h).
 static blackboxTlvTag_e rateProfileTag(blackboxTlvTag_e baseTag, unsigned profileIndex, unsigned offset)
 {
     return (blackboxTlvTag_e)(baseTag + profileIndex * BB_TLV_RATE_PROFILE_TAG_STRIDE + offset);
@@ -447,6 +461,8 @@ static bool blackboxWritePidProfileSysinfoEntry(unsigned profileIndex, unsigned 
     return true;
 }
 
+// Post-profile means after the fixed prefix, before profile records on wire.
+// entryIndex is local to this 184-slot block; headerIndex remains absolute.
 // Returns true once all post-profile entries have been processed.
 static bool blackboxWritePostProfileSysinfo(unsigned entryIndex)
 {
@@ -638,36 +654,33 @@ bool blackboxWriteSysinfo(void)
     bool written = true;
     char buf[128];
 
-    if (xmitState.headerIndex >= SYSINFO_RATE_PROFILE_START && xmitState.headerIndex < SYSINFO_RATE_PROFILE_END) {
-        const unsigned rateProfileEntry = xmitState.headerIndex - SYSINFO_RATE_PROFILE_START;
-        written = blackboxWriteRateProfileSysinfoEntry(
-            rateProfileEntry / SYSINFO_RATE_PROFILE_ENTRY_COUNT,
-            rateProfileEntry % SYSINFO_RATE_PROFILE_ENTRY_COUNT);
+    if (xmitState.headerIndex >= SYSINFO_FIXED_ENTRY_COUNT) {
+        if (xmitState.headerIndex < SYSINFO_RATE_PROFILE_START) {
+            return blackboxWritePostProfileSysinfo(xmitState.headerIndex - SYSINFO_FIXED_ENTRY_COUNT);
+        }
+
+        if (xmitState.headerIndex < SYSINFO_RATE_PROFILE_END) {
+            const unsigned rateProfileEntry = xmitState.headerIndex - SYSINFO_RATE_PROFILE_START;
+            written = blackboxWriteRateProfileSysinfoEntry(
+                rateProfileEntry / SYSINFO_RATE_PROFILE_ENTRY_COUNT,
+                rateProfileEntry % SYSINFO_RATE_PROFILE_ENTRY_COUNT);
+        } else if (xmitState.headerIndex < SYSINFO_PID_PROFILE_END) {
+            const unsigned pidProfileEntry = xmitState.headerIndex - SYSINFO_PID_PROFILE_START;
+            written = blackboxWritePidProfileSysinfoEntry(
+                pidProfileEntry / SYSINFO_PID_PROFILE_ENTRY_COUNT,
+                pidProfileEntry % SYSINFO_PID_PROFILE_ENTRY_COUNT);
+        } else {
+            return true; // Caller emits the end marker once after this point.
+        }
 
         if (written) {
             ++xmitState.headerIndex;
         }
-
         return false;
     }
 
-    if (xmitState.headerIndex >= SYSINFO_PID_PROFILE_START && xmitState.headerIndex < SYSINFO_PID_PROFILE_END) {
-        const unsigned pidProfileEntry = xmitState.headerIndex - SYSINFO_PID_PROFILE_START;
-        written = blackboxWritePidProfileSysinfoEntry(
-            pidProfileEntry / SYSINFO_PID_PROFILE_ENTRY_COUNT,
-            pidProfileEntry % SYSINFO_PID_PROFILE_ENTRY_COUNT);
-
-        if (written) {
-            ++xmitState.headerIndex;
-        }
-
-        return false;
-    }
-
-    if (xmitState.headerIndex >= SYSINFO_PID_PROFILE_END) {
-        return blackboxWritePostProfileSysinfo(xmitState.headerIndex - SYSINFO_PID_PROFILE_END);
-    }
-
+    // The fixed prefix ends at case 21; later entries use the local post
+    // index and the two profile-major ranges above.
     switch (xmitState.headerIndex) {
     case 0:
         written = blackboxTlvWriteString(BB_TLV_TAG_FIRMWARE_TYPE, "Rotorflight");
@@ -714,67 +727,64 @@ bool blackboxWriteSysinfo(void)
         written = blackboxTlvWriteU32(BB_TLV_TAG_P_INTERVAL, blackboxPInterval);
         break;
     case 8:
-        written = blackboxTlvWriteU32(BB_TLV_TAG_P_RATIO, blackboxIInterval / blackboxPInterval);
-        break;
-    case 9:
         written = blackboxTlvWriteU32(BB_TLV_TAG_FEATURES, featureConfig()->enabledFeatures);
         break;
-    case 10:
+    case 9:
         written = blackboxTlvWriteU32(BB_TLV_TAG_GYRO_SCALE, castFloatBytesToInt(1.0f));
         break;
 #if defined(USE_ACC)
-    case 11:
+    case 10:
         written = blackboxTlvWriteU16(BB_TLV_TAG_ACC_1G, acc.dev.acc_1G);
         break;
 #else
-    case 11:
+    case 10:
         break;
 #endif
-    case 12:
+    case 11:
         if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_VOLTAGE)) {
             written = blackboxTlvWriteU16(BB_TLV_TAG_VBAT_SCALE, voltageSensorADCConfig(VOLTAGE_SENSOR_ADC_BAT)->scale);
         }
         break;
-    case 13:
+    case 12:
         if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_VOLTAGE)) {
             written = blackboxTlvWriteU16(BB_TLV_TAG_VBAT_CELL_VOLTAGE_MIN, getBatteryMinCellVoltage());
         }
         break;
-    case 14:
+    case 13:
         if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_VOLTAGE)) {
             written = blackboxTlvWriteU16(BB_TLV_TAG_VBAT_CELL_VOLTAGE_WARNING, getBatteryWarningCellVoltage());
         }
         break;
-    case 15:
+    case 14:
         if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_VOLTAGE)) {
             written = blackboxTlvWriteU16(BB_TLV_TAG_VBAT_CELL_VOLTAGE_MAX, getBatteryMaxCellVoltage());
         }
         break;
-    case 16:
+    case 15:
         if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_VOLTAGE)) {
             written = blackboxTlvWriteU16(BB_TLV_TAG_VBAT_REF, blackboxGetVbatReference());
         }
         break;
-    case 17:
+    case 16:
         if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_CURRENT)) {
             written = blackboxTlvWriteI16(BB_TLV_TAG_CURRENT_SENSOR_OFFSET, currentSensorADCConfig(CURRENT_SENSOR_ADC_BAT)->offset);
         }
         break;
-    case 18:
+    case 17:
         if (testBlackboxCondition(FLIGHT_LOG_FIELD_CONDITION_CURRENT)) {
             written = blackboxTlvWriteI16(BB_TLV_TAG_CURRENT_SENSOR_SCALE, currentSensorADCConfig(CURRENT_SENSOR_ADC_BAT)->scale);
         }
         break;
-    case 19:
+    case 18:
         written = blackboxTlvWriteU32(BB_TLV_TAG_LOOPTIME, gyro.sampleLooptime);
         break;
-    case 20:
+    case 19:
         written = blackboxTlvWriteU8(BB_TLV_TAG_GYRO_SYNC_DENOM, 1);
         break;
-    case 21:
+    case 20:
         written = blackboxTlvWriteU8(BB_TLV_TAG_PID_PROCESS_DENOM, activePidLoopDenom);
         break;
-    case 22:
+    case 21:
         written = blackboxTlvWriteU8(BB_TLV_TAG_FILTER_PROCESS_DENOM, activeFilterLoopDenom);
         break;
     default:
