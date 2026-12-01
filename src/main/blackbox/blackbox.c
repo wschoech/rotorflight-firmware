@@ -1836,7 +1836,7 @@ void blackboxUpdate(timeUs_t currentTimeUs)
     }
 }
 
-uint8_t blackboxGetRateDenom(void)
+uint32_t blackboxGetRateDenom(void)
 {
     return blackboxPInterval;
 }
